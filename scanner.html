@@ -1,0 +1,185 @@
+<!DOCTYPE html>
+<html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Visual Poetry scanner</title>
+<link href="https://fonts.googleapis.com/css2?family=Marcellus&family=Hind+Siliguri:wght@400;600;700&display=swap" rel="stylesheet">
+<style>
+:root{--ink:#000a48;--deep:#001250;--blue:#0187cc;--sky:#52b0dc;--sage:#7da195;--white:#f5faff;--warn:#ffc857;--bad:#ff7a7a}
+*{box-sizing:border-box;margin:0;padding:0}
+body{background:var(--ink);color:var(--white);font:16px 'Hind Siliguri',sans-serif;min-height:100vh}
+[hidden]{display:none!important}
+header{display:flex;align-items:center;gap:12px;padding:12px 16px;border-bottom:2px solid var(--blue);flex-wrap:wrap}
+header img{height:52px;background:var(--white);border-radius:8px;padding:3px}
+h1{font:400 20px Marcellus,serif;flex:1}
+input,select,button{font:inherit;border-radius:8px;border:1px solid var(--sky);padding:10px 12px;background:var(--deep);color:var(--white)}
+button{background:var(--blue);border-color:var(--blue);font-weight:600;cursor:pointer}
+button:disabled{opacity:.5}
+:focus-visible{outline:3px solid var(--warn)}
+#login{max-width:320px;margin:12vh auto;display:grid;gap:12px;padding:16px;text-align:center}
+main{padding:16px;margin:auto}
+#scanner{max-width:480px;display:grid;gap:12px}
+#reader{background:#000;border-radius:16px;overflow:hidden;border:2px solid var(--sky)}
+.row{display:flex;gap:8px}.row input{flex:1;min-width:0}
+label.file{display:block;text-align:center;border:1px dashed var(--sky);border-radius:8px;padding:12px;cursor:pointer}
+#msg{min-height:1.5em;color:var(--sky);text-align:center}
+.card{display:grid;gap:16px}
+.frame{position:relative;text-align:center;padding:16px;
+ background:linear-gradient(var(--sky),var(--sky)) 0 0/36px 4px,linear-gradient(var(--sky),var(--sky)) 0 0/4px 36px,
+ linear-gradient(var(--sky),var(--sky)) 100% 0/36px 4px,linear-gradient(var(--sky),var(--sky)) 100% 0/4px 36px,
+ linear-gradient(var(--sky),var(--sky)) 0 100%/36px 4px,linear-gradient(var(--sky),var(--sky)) 0 100%/4px 36px,
+ linear-gradient(var(--sky),var(--sky)) 100% 100%/36px 4px,linear-gradient(var(--sky),var(--sky)) 100% 100%/4px 36px;background-repeat:no-repeat}
+.size{font:400 72px/1.1 Marcellus,serif}
+.name{font:400 28px Marcellus,serif;overflow-wrap:anywhere}
+.cat{color:var(--sage);font-size:20px;font-weight:700}
+dl{display:grid;grid-template-columns:auto 1fr;gap:6px 16px}dt{color:var(--sky)}dd{overflow-wrap:anywhere}
+.status{padding:10px;border-radius:8px;text-align:center;font-weight:700;background:var(--sage);color:var(--ink)}
+.status.done{background:var(--warn)}.status.bad{background:var(--bad)}
+.empty{text-align:center;padding:10vh 16px;font:400 28px Marcellus,serif;color:var(--sky)}
+body.display main{max-width:1200px}
+body.display .card{grid-template-columns:minmax(0,2fr) minmax(0,3fr);align-items:center;gap:32px;padding-top:3vh}
+body.display .frame{grid-row:span 3;padding:8vh 16px}
+body.display .size{font-size:clamp(100px,16vw,230px)}
+body.display .name{font-size:clamp(34px,4.5vw,64px)}
+body.display dl{font-size:clamp(18px,2vw,28px)}
+body.display .status,body.display .card button{font-size:24px;padding:16px}
+@media(max-width:760px){body.display .card{grid-template-columns:1fr}body.display .frame{grid-row:auto}}
+</style></head><body>
+<header>
+ <img src="https://raw.githubusercontent.com/NazmusSakibShohan/NazmusSakibShohan.github.io/main/images/VisualPoetrylogo.png" alt="Visual Poetry">
+ <h1>Kit desk</h1>
+ <span id="count"></span>
+ <select id="station" aria-label="Counter"><option value="1">Counter 1</option><option value="2">Counter 2</option><option value="3">Counter 3</option></select>
+ <button id="mode" hidden></button>
+</header>
+<div id="login">
+ <input id="pin" type="password" placeholder="Enter PIN" aria-label="PIN">
+ <button id="enter">Log in</button><p id="err"></p>
+</div>
+<main id="scanner" hidden>
+ <div id="reader"></div>
+ <button id="cam">Start camera</button>
+ <div class="row"><input id="manual" placeholder="Type Registration ID" aria-label="Registration ID"><button id="find">Search</button></div>
+ <p id="msg" role="status"></p>
+ <div id="mResult"></div>
+</main>
+<main id="screen" hidden><div id="dResult"><p class="empty">Scan a QR code with the phone</p></div></main>
+
+<script src="https://cdnjs.cloudflare.com/ajax/libs/html5-qrcode/2.3.8/html5-qrcode.min.js"></script>
+<script>
+const $ = id => document.getElementById(id);
+let pin = '', view = 'scan';
+let stamp = 0, busy = false, lastCode = '', lastAt = 0, qr, timer;
+
+// Apps Script এর Web app লিংক (/exec দিয়ে শেষ) এখানে বসান
+const API = 'https://script.google.com/macros/s/AKfycbwSVM3VIt-g50jVigOz0h6cME1ps8-aNT4UTYzfsZYXr6vXbCukNYKmyDKwGJzCSF3u/exec';
+const call = async (fn, ...a) => {
+  const res = await fetch(API, { method: 'POST', body: JSON.stringify({ fn, args: [pin, ...a] }) });
+  const j = await res.json();
+  if (j.error) throw new Error(j.error);
+  return j.data;
+};
+const el = (tag, cls, text) => {
+  const e = document.createElement(tag);
+  if (cls) e.className = cls;
+  if (text !== undefined) e.textContent = text;
+  return e;
+};
+
+function render(data) {
+  if (!data) return;
+  stamp = data.stamp;
+  $('count').textContent = data.totals.done + ' / ' + data.totals.total + ' collected';
+  const box = $(view === 'scan' ? 'mResult' : 'dResult');
+  const card = el('div', 'card');
+  if (!data.found) {
+    card.style.display = 'block';
+    card.append(el('p', 'status bad', 'This code is not in the sheet: ' + data.code));
+    box.replaceChildren(card);
+    return;
+  }
+  const r = data.row, done = /^collected/i.test(r['Kit Collection Status']);
+  const frame = el('div', 'frame');
+  frame.append(el('p', '', 'T-shirt size'), el('p', 'size', r['T-Shirt Size'] || '-'));
+  const who = el('div');
+  who.append(el('p', 'name', r['Name']), el('p', 'cat', r['Category']));
+  const dl = el('dl');
+  ['Serial','Registration ID','Mobile Number','Email Address','Image Name']
+    .forEach(k => dl.append(el('dt', '', k), el('dd', '', r[k] || '-')));
+  const action = el('div', 'card');
+  action.style.cssText = 'grid-template-columns:1fr;padding:0;gap:8px';
+  action.append(el('p', 'status' + (done ? ' done' : ''),
+    done ? 'Already given: ' + r['Kit Collection Status'] : 'Kit not given yet'));
+  if (!done) {
+    const b = el('button', '', 'Mark kit as given');
+    b.onclick = async () => {
+      b.disabled = true;
+      try { render(await call('collect', $('station').value, r['Registration ID'])); }
+      catch (e) { b.disabled = false; alert(e.message); }
+    };
+    action.append(b);
+  }
+  card.append(frame, who, dl, action);
+  box.replaceChildren(card);
+  card.scrollIntoView({ behavior: 'smooth' });
+}
+
+async function lookup(code) {
+  code = code.trim();
+  if (!code || busy || (code === lastCode && Date.now() - lastAt < 5000)) return;
+  busy = true; $('msg').textContent = 'Searching...';
+  try {
+    const d = await call('scan', $('station').value, code);
+    lastCode = code; lastAt = Date.now();
+    render(d);
+    $('msg').textContent = d.found ? 'Match found' : 'No match';
+    if (navigator.vibrate) navigator.vibrate(d.found ? 120 : [80, 80, 80]);
+  } catch (e) { $('msg').textContent = e.message; }
+  busy = false;
+}
+
+async function poll() {
+  clearTimeout(timer);
+  if (view !== 'display') return;
+  const st = $('station').value;
+  try {
+    const d = await call('latest', st);
+    if (d && d.stamp > stamp && st === $('station').value && view === 'display') render(d);
+  } catch (e) {}
+  clearTimeout(timer);
+  timer = setTimeout(poll, 1500);
+}
+
+function show() {
+  $('scanner').hidden = view !== 'scan';
+  $('screen').hidden = view !== 'display';
+  document.body.className = view;
+  
+  $('mode').textContent = view === 'scan' ? 'Big screen' : 'Scanner';
+  stamp = 0; poll();
+}
+
+$('enter').onclick = async () => {
+  pin = $('pin').value;
+  try { await call('ping'); $('login').hidden = true; show(); $('cam').click(); }
+  catch (e) { $('err').textContent = e.message; }
+};
+$('pin').onkeydown = e => { if (e.key === 'Enter') $('enter').click(); };
+$('mode').onclick = async () => {
+  if (qr && qr.isScanning) await qr.stop();
+  view = view === 'scan' ? 'display' : 'scan';
+  show();
+};
+$('station').onchange = () => {
+  stamp = 0;
+  $('dResult').replaceChildren(el('p', 'empty', 'Scan a QR code with the phone'));
+};
+$('cam').onclick = async () => {
+  try {
+    qr = qr || new Html5Qrcode('reader');
+    if (!qr.isScanning) await qr.start({ facingMode: 'environment' }, { fps: 10, qrbox: 230 }, lookup);
+  } catch (e) {
+    $('msg').textContent = 'Camera did not open. Allow camera permission in Chrome, then tap Start camera again.';
+  }
+};
+$('find').onclick = () => { lastCode = ''; lookup($('manual').value); };
+$('manual').onkeydown = e => { if (e.key === 'Enter') $('find').click(); };
+</script>
+</body></html>
