@@ -45,7 +45,7 @@ body.display .status,body.display .card button{font-size:24px;padding:16px}
 <header>
  <img src="https://raw.githubusercontent.com/NazmusSakibShohan/NazmusSakibShohan.github.io/main/images/VisualPoetrylogo.png" alt="Visual Poetry">
  <h1>Kit desk</h1>
- <span id="count"></span>
+ 
  <select id="station" aria-label="Counter"><option value="1">Counter 1</option><option value="2">Counter 2</option><option value="3">Counter 3</option></select>
  <button id="mode" hidden></button>
 </header>
@@ -83,48 +83,33 @@ const el = (tag, cls, text) => {
   return e;
 };
 
-function render(data) {
-  if (!data) return;
-  stamp = data.stamp;
-  $('count').textContent = data.totals.done + ' / ' + data.totals.total + ' collected';
-  const box = $(view === 'scan' ? 'mResult' : 'dResult');
-  const card = el('div', 'card');
+function render(data, justMarked) {
+  const box = $('mResult');
   if (!data.found) {
-    card.style.display = 'block';
-    card.append(el('p', 'status bad', 'This code is not in the sheet: ' + data.code));
-    box.replaceChildren(card);
+    box.replaceChildren(el('p', 'status bad', 'Not in the sheet'));
     return;
   }
-  const r = data.row, done = /^collected/i.test(r['Kit Collection Status']);
-  const frame = el('div', 'frame');
-  frame.append(el('p', '', 'T-shirt size'), el('p', 'size', r['T-Shirt Size'] || '-'));
-  const who = el('div');
-  who.append(el('p', 'name', r['Name']), el('p', 'cat', r['Category']));
-  const dl = el('dl');
-  ['Serial','Registration ID','Mobile Number','Email Address','Image Name']
-    .forEach(k => dl.append(el('dt', '', k), el('dd', '', r[k] || '-')));
-  const action = el('div', 'card');
-  action.style.cssText = 'grid-template-columns:1fr;padding:0;gap:8px';
-  action.append(el('p', 'status' + (done ? ' done' : ''),
-    done ? 'Already given: ' + r['Kit Collection Status'] : 'Kit not given yet'));
-  if (!done) {
-    const b = el('button', '', 'Mark kit as given');
-    b.onclick = async () => {
-      b.disabled = true;
-      try { render(await call('collect', $('station').value, r['Registration ID'])); }
-      catch (e) { b.disabled = false; alert(e.message); }
-    };
-    action.append(b);
+  const r = data.row;
+  if (/^collected/i.test(r['Kit Collection Status'])) {
+    box.replaceChildren(el('p', 'status' + (justMarked ? '' : ' done'),
+      justMarked ? 'Marked as given' : 'Already given'));
+    return;
   }
-  card.append(frame, who, dl, action);
-  box.replaceChildren(card);
-  card.scrollIntoView({ behavior: 'smooth' });
+  const btn = el('button', '', 'Mark kit as given');
+  btn.style.cssText = 'width:100%;font-size:22px;padding:20px';
+  btn.onclick = async () => {
+    btn.disabled = true;
+    try { render(await call('collect', $('station').value, r['Registration ID']), true); }
+    catch (e) { btn.disabled = false; $('msg').textContent = e.message; }
+  };
+  box.replaceChildren(btn);
+  btn.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
 }
 
 async function lookup(code) {
   code = code.trim();
   if (!code || busy || (code === lastCode && Date.now() - lastAt < 5000)) return;
-  busy = true; $('msg').textContent = 'Searching...';
+  busy = true; $('mResult').replaceChildren(); $('msg').textContent = 'Searching...';
   try {
     const d = await call('scan', $('station').value, code);
     lastCode = code; lastAt = Date.now();
